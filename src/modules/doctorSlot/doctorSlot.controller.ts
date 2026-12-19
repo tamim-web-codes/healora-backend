@@ -1,0 +1,101 @@
+import type { Request, Response } from "express"
+
+import {
+  createDoctorSlot,
+  deleteDoctorSlot,
+  listDoctorSlots,
+  updateDoctorSlot,
+} from "./doctorSlot.service.js"
+
+function parseSlot(body: Record<string, unknown>) {
+  const doctorId = String(body.doctorId ?? "").trim()
+  const doctorName = String(body.doctorName ?? "").trim()
+  const date = String(body.date ?? "").trim()
+  const startTime = String(body.startTime ?? "").trim()
+  const endTime = String(body.endTime ?? "").trim()
+  const fee = Number(body.fee)
+  const mode = String(body.mode ?? "").trim()
+
+  if (!doctorId || !date || !startTime || !endTime || !mode || !Number.isFinite(fee)) {
+    return { error: "Please fill in all fields." as const }
+  }
+
+  if (fee <= 0) {
+    return { error: "Please enter a valid consultation fee." as const }
+  }
+
+  if (mode !== "In-Person" && mode !== "Online") {
+    return { error: "Please select a valid mode." as const }
+  }
+
+  return {
+    data: {
+      doctorId,
+      doctorName,
+      date,
+      startTime,
+      endTime,
+      fee,
+      mode: mode as "In-Person" | "Online",
+    },
+  }
+}
+
+export async function getDoctorSlots(req: Request, res: Response) {
+  const doctorId = String(req.query.doctorId ?? "").trim()
+  if (!doctorId) {
+    res.status(400).json({ ok: false, message: "doctorId is required." })
+    return
+  }
+
+  const slots = await listDoctorSlots(doctorId)
+  res.json({ ok: true, data: slots })
+}
+
+export async function postDoctorSlot(req: Request, res: Response) {
+  const parsed = parseSlot(req.body as Record<string, unknown>)
+  if ("error" in parsed) {
+    res.status(400).json({ ok: false, message: parsed.error })
+    return
+  }
+
+  const result = await createDoctorSlot(parsed.data)
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, message: result.message })
+    return
+  }
+
+  res.status(201).json({ ok: true, data: result.data, message: "Slot added successfully." })
+}
+
+export async function patchDoctorSlot(req: Request, res: Response) {
+  const parsed = parseSlot(req.body as Record<string, unknown>)
+  if ("error" in parsed) {
+    res.status(400).json({ ok: false, message: parsed.error })
+    return
+  }
+
+  const result = await updateDoctorSlot(req.params.id, parsed.data)
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, message: result.message })
+    return
+  }
+
+  res.json({ ok: true, message: "Slot updated successfully." })
+}
+
+export async function removeDoctorSlot(req: Request, res: Response) {
+  const doctorId = String(req.query.doctorId ?? "").trim()
+  if (!doctorId) {
+    res.status(400).json({ ok: false, message: "doctorId is required." })
+    return
+  }
+
+  const result = await deleteDoctorSlot(req.params.id, doctorId)
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, message: result.message })
+    return
+  }
+
+  res.json({ ok: true, message: "Slot deleted successfully." })
+}
