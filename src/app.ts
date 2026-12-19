@@ -2,7 +2,8 @@ import cors from "cors"
 import express from "express"
 
 import { env } from "./config/env.js"
-import { adminDoctorRouter, doctorRouter } from "./modules/doctor/doctor.routes.js"
+import { adminRouter } from "./modules/admin/admin.routes.js"
+import { doctorRouter } from "./modules/doctor/doctor.routes.js"
 import { doctorSlotRouter } from "./modules/doctorSlot/doctorSlot.routes.js"
 
 export const app = express()
@@ -16,4 +17,4 @@ app.get("/", (_req, res) => {
 
 app.use("/api/doctor-slots", doctorSlotRouter)
 app.use("/api/doctors", doctorRouter)
-app.use("/api/admin/doctors", adminDoctorRouter)
+app.use("/api/admin", adminRouter)
