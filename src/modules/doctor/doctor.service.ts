@@ -9,6 +9,7 @@ export type DoctorProfile = {
   role: "operator"
   department: string
   specialtyTitle: string
+  bio?: string
   licenseNumber: string
   licenseDocumentUrl?: string
   consultationFee: number
@@ -52,6 +53,7 @@ export function normalizeDoctorProfile(doc: StoredDoctorProfile): DoctorProfile 
     role: "operator",
     department: doc.department,
     specialtyTitle: doc.specialtyTitle,
+    bio: doc.bio || "",
     licenseNumber: doc.licenseNumber,
     licenseDocumentUrl: doc.licenseDocumentUrl || "",
     consultationFee: Number(doc.consultationFee || 0),
@@ -118,6 +120,84 @@ export async function saveDoctorProfile(input: DoctorProfileInput) {
 export async function getDoctorProfile(userId: string) {
   const doc = await collection().findOne({ userId })
   return doc ? normalizeDoctorProfile(doc) : null
+}
+
+export type DoctorDetails = {
+  doctor: DoctorProfile
+  slots: Array<{
+    id: string
+    date: string
+    startTime: string
+    endTime: string
+    fee: number
+    mode: "In-Person" | "Online"
+    status: "available"
+  }>
+}
+
+export async function getDoctorDetails(userId: string): Promise<DoctorDetails | null> {
+  const docs = await collection()
+    .aggregate([
+      {
+        $match: {
+          userId,
+          isVerified: true,
+          isSuspended: { $ne: true },
+          accountStatus: { $ne: "suspended" },
+        },
+      },
+      {
+        $lookup: {
+          from: "doctorSlots",
+          let: { doctorUserId: "$userId" },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ["$doctorId", "$$doctorUserId"] },
+                status: "available",
+              },
+            },
+            { $sort: { date: 1, startTime: 1 } },
+          ],
+          as: "availableSlots",
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          availableSlots: {
+            $map: {
+              input: "$availableSlots",
+              as: "slot",
+              in: {
+                id: { $toString: "$$slot._id" },
+                date: "$$slot.date",
+                startTime: "$$slot.startTime",
+                endTime: "$$slot.endTime",
+                fee: "$$slot.fee",
+                mode: "$$slot.mode",
+                status: "$$slot.status",
+              },
+            },
+          },
+          doctor: "$$ROOT",
+        },
+      },
+    ])
+    .limit(1)
+    .toArray()
+
+  if (docs.length === 0) return null
+
+  const result = docs[0] as {
+    doctor: StoredDoctorProfile
+    availableSlots: DoctorDetails["slots"]
+  }
+
+  return {
+    doctor: normalizeDoctorProfile(result.doctor),
+    slots: result.availableSlots,
+  }
 }
 
 export type DoctorSearchFilters = {

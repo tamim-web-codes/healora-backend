@@ -2,6 +2,7 @@ import type { Request, Response } from "express"
 
 import {
   getDoctorProfile,
+  getDoctorDetails,
   listDoctorProfiles,
   saveDoctorProfile,
   type DoctorProfileInput,
@@ -25,6 +26,7 @@ function parseProfile(body: Record<string, unknown>) {
   const image = String(body.image ?? "").trim()
   const department = String(body.department ?? "").trim()
   const specialtyTitle = String(body.specialtyTitle ?? "").trim()
+  const bio = String(body.bio ?? "").trim()
   const licenseNumber = String(body.licenseNumber ?? "").trim()
   const licenseDocumentUrl = String(body.licenseDocumentUrl ?? "").trim()
   const clinicAffiliation = String(body.clinicAffiliation ?? "").trim()
@@ -52,6 +54,7 @@ function parseProfile(body: Record<string, unknown>) {
     role: "operator",
     department,
     specialtyTitle,
+    bio,
     licenseNumber,
     licenseDocumentUrl,
     consultationFee,
@@ -91,6 +94,22 @@ export async function getDoctorProfileById(req: Request, res: Response) {
   }
 
   res.json({ ok: true, data: profile })
+}
+
+export async function getDoctorDetailsById(req: Request, res: Response) {
+  const userId = String(req.params.userId ?? "").trim()
+  if (!userId) {
+    res.status(400).json({ ok: false, message: "userId is required." })
+    return
+  }
+
+  const details = await getDoctorDetails(userId)
+  if (!details) {
+    res.status(404).json({ ok: false, message: "Doctor profile not found." })
+    return
+  }
+
+  res.json({ ok: true, data: details })
 }
 
 export async function getDoctorProfiles(req: Request, res: Response) {
