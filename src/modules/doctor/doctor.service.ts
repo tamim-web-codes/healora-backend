@@ -1,4 +1,5 @@
 import { db } from "../../config/database.js"
+import { getRatingSummaries } from "../engagement/engagement.service.js"
 
 export type DoctorProfile = {
   userId: string
@@ -15,6 +16,8 @@ export type DoctorProfile = {
   consultationFee: number
   clinicAffiliation: string
   city: string
+  rating?: number
+  ratingCount?: number
   isVerified: boolean
   isSuspended: boolean
   verifiedAt?: Date | null
@@ -193,8 +196,14 @@ export async function getDoctorDetails(userId: string): Promise<DoctorDetails | 
     availableSlots: DoctorDetails["slots"]
   }
 
+  const doctor = normalizeDoctorProfile(result.doctor)
+  const summaries = await getRatingSummaries([doctor.userId])
   return {
-    doctor: normalizeDoctorProfile(result.doctor),
+    doctor: {
+      ...doctor,
+      rating: summaries.get(doctor.userId)?.average ?? 0,
+      ratingCount: summaries.get(doctor.userId)?.count ?? 0,
+    },
     slots: result.availableSlots,
   }
 }
@@ -245,6 +254,12 @@ export async function listDoctorProfiles(filters: DoctorSearchFilters = {}) {
     .sort({ verifiedAt: -1, createdAt: -1 })
     .toArray()
 
-  return docs.map(normalizeDoctorProfile)
+  const profiles = docs.map(normalizeDoctorProfile)
+  const summaries = await getRatingSummaries(profiles.map((p) => p.userId))
+  return profiles.map((profile) => ({
+    ...profile,
+    rating: summaries.get(profile.userId)?.average ?? 0,
+    ratingCount: summaries.get(profile.userId)?.count ?? 0,
+  }))
 }
 

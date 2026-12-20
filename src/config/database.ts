@@ -21,6 +21,15 @@ export async function connectDatabase() {
     { unique: true, name: "unique_stripe_event" }
   )
 
+  await database.collection("savedSpecialists").createIndex(
+    { patientId: 1, doctorId: 1 },
+    { unique: true, name: "unique_saved_specialist" }
+  )
+  await database.collection("ratings").createIndex(
+    { patientId: 1, doctorId: 1 },
+    { unique: true, name: "unique_patient_rating" }
+  )
+
   return database
 }
 

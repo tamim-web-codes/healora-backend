@@ -97,7 +97,7 @@ export async function requirePatient(
       return
     }
     if (user.role !== "patient") {
-      res.status(403).json({ ok: false, message: "Only patients can book appointments." })
+      res.status(403).json({ ok: false, message: "Only patients can perform this action." })
       return
     }
 
