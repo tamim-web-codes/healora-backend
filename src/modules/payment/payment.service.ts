@@ -133,6 +133,82 @@ export async function createPaymentCheckout(input: CheckoutInput) {
   }
 }
 
+export type PaidCheckoutConfirmation = {
+  ok: boolean
+  bookingId?: string
+  transactionId?: string
+  reason?: string
+}
+
+/**
+ * Single idempotent source of truth for a paid checkout.
+ * Called by the Stripe webhook AND by the success-page verification route so
+ * a booking is confirmed even if the webhook was never delivered (e.g. local
+ * development without `stripe listen`).
+ */
+export async function confirmPaidCheckoutSession(
+  session: Stripe.Checkout.Session
+): Promise<PaidCheckoutConfirmation> {
+  if (session.payment_status !== "paid") {
+    return { ok: false, reason: "payment_not_paid" }
+  }
+
+  const bookingId = String(session.metadata?.bookingId ?? "")
+  if (!ObjectId.isValid(bookingId)) {
+    return { ok: false, reason: "invalid_booking_reference" }
+  }
+
+  const booking = await db.collection("bookings").findOne({
+    _id: new ObjectId(bookingId),
+  })
+  if (!booking) {
+    return { ok: false, reason: "booking_not_found" }
+  }
+
+  const transactionId =
+    String(session.payment_intent ?? "") ||
+    String(booking.stripePaymentIntentId ?? "")
+
+  if (booking.paymentStatus === "paid" && booking.bookingStatus === "confirmed") {
+    return { ok: true, bookingId, transactionId }
+  }
+
+  const paidAmount = Number(session.amount_total ?? 0) / 100
+  if (Math.abs(paidAmount - Number(booking.amount)) > 0.001) {
+    await db.collection("bookings").updateOne(
+      { _id: booking._id },
+      {
+        $set: {
+          paymentStatus: "amount_mismatch",
+          bookingStatus: "cancelled",
+          updatedAt: new Date(),
+        },
+      }
+    )
+    return { ok: false, bookingId, reason: "amount_mismatch" }
+  }
+
+  await db.collection("bookings").updateOne(
+    { _id: booking._id },
+    {
+      $set: {
+        bookingStatus: "confirmed",
+        paymentStatus: "paid",
+        stripePaymentIntentId: transactionId,
+        transactionId,
+        paidAt: new Date(),
+        updatedAt: new Date(),
+      },
+    }
+  )
+  await db.collection("doctorSlots").updateOne(
+    { _id: new ObjectId(String(booking.slotId)), status: { $in: ["reserved", "available"] } },
+    { $set: { status: "booked", bookedAt: new Date() }, $unset: { reservedAt: "", reservedBy: "" } }
+  )
+
+  return { ok: true, bookingId, transactionId }
+}
+
 export async function handleStripeEvent(event: Stripe.Event) {
   const eventInsert = await db.collection("stripeEvents").updateOne(
     { eventId: event.id },
@@ -142,41 +218,7 @@ export async function handleStripeEvent(event: Stripe.Event) {
   if (eventInsert.upsertedCount === 0) return
 
   if (event.type === "checkout.session.completed") {
-    const session = event.data.object as Stripe.Checkout.Session
-    if (session.payment_status !== "paid") return
-
-    const bookingId = String(session.metadata?.bookingId ?? "")
-    if (!ObjectId.isValid(bookingId)) return
-
-    const booking = await db.collection("bookings").findOne({ _id: new ObjectId(bookingId) })
-    if (!booking) return
-    if (booking.paymentStatus === "paid" && booking.bookingStatus === "confirmed") return
-
-    const paidAmount = Number(session.amount_total ?? 0) / 100
-    if (Math.abs(paidAmount - Number(booking.amount)) > 0.001) {
-      await db.collection("bookings").updateOne(
-        { _id: booking._id },
-        { $set: { paymentStatus: "amount_mismatch", bookingStatus: "cancelled", updatedAt: new Date() } }
-      )
-      return
-    }
-
-    await db.collection("bookings").updateOne(
-      { _id: booking._id },
-      {
-        $set: {
-          bookingStatus: "confirmed",
-          paymentStatus: "paid",
-          stripePaymentIntentId: String(session.payment_intent ?? ""),
-          paidAt: new Date(),
-          updatedAt: new Date(),
-        },
-      }
-    )
-    await db.collection("doctorSlots").updateOne(
-      { _id: new ObjectId(String(booking.slotId)), status: { $in: ["reserved", "available"] } },
-      { $set: { status: "booked", bookedAt: new Date() }, $unset: { reservedAt: "", reservedBy: "" } }
-    )
+    await confirmPaidCheckoutSession(event.data.object as Stripe.Checkout.Session)
   }
 
   if (event.type === "checkout.session.expired") {
@@ -229,4 +271,64 @@ export async function cancelPaymentCheckout(input: {
   )
 
   return { status: 200, body: { ok: true, message: "Payment cancelled." } }
+}
+
+/**
+ * Used by /payments/success to verify the redirect with Stripe itself.
+ * A browser redirect is NOT proof of payment — only `payment_status: "paid"`
+ * from Stripe is. We also confirm here as a fallback when the webhook was
+ * missed, and return the transaction id for the receipt page.
+ */
+export async function getCheckoutSessionStatus(input: {
+  sessionId: string
+  patientId: string
+  stripe: Stripe
+}) {
+  const session = await input.stripe.checkout.sessions.retrieve(input.sessionId)
+  const bookingId = String(session.metadata?.bookingId ?? "")
+  const sessionPatientId = String(session.metadata?.patientId ?? "")
+
+  if (!ObjectId.isValid(bookingId)) {
+    return {
+      status: 404,
+      body: { ok: false, message: "No booking is linked to this payment session." },
+    }
+  }
+  if (sessionPatientId && sessionPatientId !== input.patientId) {
+    return {
+      status: 403,
+      body: { ok: false, message: "This payment does not belong to your account." },
+    }
+  }
+
+  const booking = await db.collection("bookings").findOne({
+    _id: new ObjectId(bookingId),
+    patientId: input.patientId,
+  })
+  if (!booking) {
+    return { status: 404, body: { ok: false, message: "Booking not found." } }
+  }
+
+  if (session.payment_status === "paid") {
+    await confirmPaidCheckoutSession(session)
+  }
+
+  const latest = await db.collection("bookings").findOne({ _id: booking._id })
+  const transactionId =
+    String(latest?.stripePaymentIntentId ?? "") ||
+    String(session.payment_intent ?? "")
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      sessionId: session.id,
+      bookingId,
+      paymentStatus: String(latest?.paymentStatus ?? "unpaid"),
+      bookingStatus: String(latest?.bookingStatus ?? "pending"),
+      transactionId: transactionId || null,
+      amount: Number(latest?.amount ?? 0),
+      currency: String(latest?.currency ?? "bdt"),
+    },
+  }
 }

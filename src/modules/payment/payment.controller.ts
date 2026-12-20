@@ -6,6 +6,7 @@ import { db } from "../../config/database.js"
 import {
   cancelPaymentCheckout,
   createPaymentCheckout,
+  getCheckoutSessionStatus,
   handleStripeEvent,
 } from "./payment.service.js"
 
@@ -76,6 +77,34 @@ export async function paymentWebhook(req: Request, res: Response) {
     await db.collection("stripeEvents").deleteOne({ eventId: event.id })
     console.error("Stripe webhook processing error:", error)
     res.status(500).json({ ok: false, message: "Webhook processing failed." })
+  }
+}
+
+export async function verifyCheckoutSession(req: Request, res: Response) {
+  if (!req.authUser) {
+    res.status(401).json({ ok: false, message: "Authentication required." })
+    return
+  }
+
+  const sessionId = String(req.body?.sessionId ?? "").trim()
+  if (!sessionId) {
+    res.status(400).json({ ok: false, message: "sessionId is required." })
+    return
+  }
+
+  try {
+    const result = await getCheckoutSessionStatus({
+      sessionId,
+      patientId: req.authUser.id,
+      stripe: stripeClient(),
+    })
+    res.status(result.status).json(result.body)
+  } catch (error) {
+    console.error("Verify checkout error:", error)
+    res.status(500).json({
+      ok: false,
+      message: "Unable to verify this payment session. Please try again.",
+    })
   }
 }
 
