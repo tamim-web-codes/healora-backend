@@ -3,7 +3,7 @@ import { ObjectId } from "mongodb"
 import { db } from "../../config/database.js"
 
 export type SlotMode = "In-Person" | "Online"
-export type SlotStatus = "available"
+export type SlotStatus = "available" | "reserved" | "booked"
 
 export type DoctorSlot = {
   id: string

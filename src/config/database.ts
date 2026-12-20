@@ -10,7 +10,18 @@ const client = new MongoClient(env.mongoUri)
 
 export async function connectDatabase() {
   await client.connect()
-  return client.db(env.dbName)
+  const database = client.db(env.dbName)
+
+  await database.collection("bookings").createIndex(
+    { slotId: 1 },
+    { unique: true, name: "unique_booking_slot" }
+  )
+  await database.collection("stripeEvents").createIndex(
+    { eventId: 1 },
+    { unique: true, name: "unique_stripe_event" }
+  )
+
+  return database
 }
 
 export const db = client.db(env.dbName)
