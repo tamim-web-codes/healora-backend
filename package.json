@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "sync:doctors": "tsx src/scripts/seedDoctors.ts",
     "sync:doctor-slots": "tsx src/scripts/seedDoctorSlots.ts",
+    "migrate:slots-online": "tsx src/scripts/migrateSlotsToOnline.ts",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit"
   },

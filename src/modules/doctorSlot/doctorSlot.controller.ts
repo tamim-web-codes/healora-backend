@@ -24,8 +24,9 @@ function parseSlot(body: Record<string, unknown>) {
     return { error: "Please enter a valid consultation fee." as const }
   }
 
-  if (mode !== "In-Person" && mode !== "Online") {
-    return { error: "Please select a valid mode." as const }
+  // Consultation slots are online-only on this platform.
+  if (mode !== "Online") {
+    return { error: "Only online consultation slots are available." as const }
   }
 
   return {
@@ -36,7 +37,7 @@ function parseSlot(body: Record<string, unknown>) {
       startTime,
       endTime,
       fee,
-      mode: mode as "In-Person" | "Online",
+      mode: "Online" as const,
     },
   }
 }
