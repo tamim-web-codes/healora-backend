@@ -131,7 +131,7 @@ export type DoctorDetails = {
     endTime: string
     fee: number
     mode: "In-Person" | "Online"
-    status: "available"
+    status: "available" | "reserved" | "booked"
   }>
 }
 
@@ -154,7 +154,6 @@ export async function getDoctorDetails(userId: string): Promise<DoctorDetails | 
             {
               $match: {
                 $expr: { $eq: ["$doctorId", "$$doctorUserId"] },
-                status: "available",
               },
             },
             { $sort: { date: 1, startTime: 1 } },
