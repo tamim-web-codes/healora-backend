@@ -116,7 +116,13 @@ export async function createPaymentCheckout(input: CheckoutInput) {
 
     await db.collection("bookings").updateOne(
       { _id: bookingId },
-      { $set: { stripeSessionId: session.id, updatedAt: new Date() } }
+      {
+        $set: {
+          stripeSessionId: session.id,
+          meetLink: `https://meet.jit.si/CareSync-${bookingId.toString()}`,
+          updatedAt: new Date(),
+        },
+      }
     )
 
     return {
