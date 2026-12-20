@@ -8,6 +8,7 @@ import {
   createPaymentCheckout,
   getCheckoutSessionStatus,
   handleStripeEvent,
+  resumePaymentCheckout,
 } from "./payment.service.js"
 
 function stripeClient() {
@@ -77,6 +78,32 @@ export async function paymentWebhook(req: Request, res: Response) {
     await db.collection("stripeEvents").deleteOne({ eventId: event.id })
     console.error("Stripe webhook processing error:", error)
     res.status(500).json({ ok: false, message: "Webhook processing failed." })
+  }
+}
+
+export async function resumeCheckoutSession(req: Request, res: Response) {
+  if (!req.authUser) {
+    res.status(401).json({ ok: false, message: "Authentication required." })
+    return
+  }
+
+  const bookingId = String(req.body?.bookingId ?? "").trim()
+  if (!bookingId) {
+    res.status(400).json({ ok: false, message: "bookingId is required." })
+    return
+  }
+
+  try {
+    const result = await resumePaymentCheckout({
+      bookingId,
+      patient: req.authUser,
+      stripe: stripeClient(),
+      clientUrl: env.clientUrl,
+    })
+    res.status(result.status).json(result.body)
+  } catch (error) {
+    console.error("Resume checkout error:", error)
+    res.status(500).json({ ok: false, message: "Unable to start payment." })
   }
 }
 

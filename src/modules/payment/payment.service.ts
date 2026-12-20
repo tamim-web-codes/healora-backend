@@ -139,6 +139,143 @@ export async function createPaymentCheckout(input: CheckoutInput) {
   }
 }
 
+/**
+ * Resume payment for an EXISTING booking (e.g. from the patient payment
+ * history page). Unlike createPaymentCheckout this never creates a new
+ * booking, and it accepts a slot that is already reserved by the same patient.
+ */
+export async function resumePaymentCheckout(input: {
+  bookingId: string
+  patient: AuthUser
+  stripe: Stripe
+  clientUrl: string
+}) {
+  if (!ObjectId.isValid(input.bookingId)) {
+    return { status: 404, body: { ok: false, message: "Booking not found." } }
+  }
+
+  const booking = await db.collection("bookings").findOne({
+    _id: new ObjectId(input.bookingId),
+    patientId: input.patient.id,
+  })
+  if (!booking) {
+    return { status: 404, body: { ok: false, message: "Booking not found." } }
+  }
+  if (String(booking.paymentStatus) === "paid") {
+    return { status: 409, body: { ok: false, message: "This booking is already paid." } }
+  }
+  if (String(booking.bookingStatus) === "cancelled") {
+    return { status: 409, body: { ok: false, message: "This booking is cancelled." } }
+  }
+
+  const slotId = String(booking.slotId ?? "")
+  if (!ObjectId.isValid(slotId)) {
+    return { status: 404, body: { ok: false, message: "Slot not found." } }
+  }
+
+  const slotCollection = db.collection("doctorSlots")
+  const slot = await slotCollection.findOne({
+    _id: new ObjectId(slotId),
+    doctorId: String(booking.doctorId),
+  })
+  if (!slot) {
+    return { status: 404, body: { ok: false, message: "Slot not found." } }
+  }
+
+  const slotStatus = String(slot.status)
+  const reservedByMe =
+    slotStatus === "reserved" && String(slot.reservedBy ?? "") === input.patient.id
+  if (
+    slotStatus === "booked" ||
+    (slotStatus === "reserved" && !reservedByMe)
+  ) {
+    return {
+      status: 409,
+      body: { ok: false, message: "This slot is no longer available." },
+    }
+  }
+
+  const fee = Number(booking.amount)
+  if (!Number.isFinite(fee) || fee <= 0) {
+    return { status: 400, body: { ok: false, message: "Invalid booking amount." } }
+  }
+
+  if (slotStatus === "available") {
+    await slotCollection.updateOne(
+      { _id: new ObjectId(slotId), status: "available" },
+      { $set: { status: "reserved", reservedAt: new Date(), reservedBy: input.patient.id } }
+    )
+  }
+
+  const oldSessionId = booking.stripeSessionId
+    ? String(booking.stripeSessionId)
+    : ""
+  if (oldSessionId) {
+    try {
+      const oldSession = await input.stripe.checkout.sessions.retrieve(oldSessionId)
+      if (oldSession.status === "open") {
+        await input.stripe.checkout.sessions.expire(oldSessionId)
+      }
+    } catch {
+      // An expired/missing session is fine — we only want one active checkout.
+    }
+  }
+
+  const bookingIdText = booking._id.toString()
+  try {
+    const session = await input.stripe.checkout.sessions.create({
+      mode: "payment",
+      customer_email: input.patient.email,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: "bdt",
+            unit_amount: Math.round(fee * 100),
+            product_data: {
+              name: `Appointment with ${String(booking.doctorName ?? "Doctor")}`,
+              description: `${String(booking.date ?? "")} ${String(booking.startTime ?? "")}-${String(booking.endTime ?? "")} (${String(booking.mode ?? "Online")})`,
+            },
+          },
+        },
+      ],
+      success_url: `${input.clientUrl}/payments/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${input.clientUrl}/payments/cancel?session_id={CHECKOUT_SESSION_ID}`,
+      metadata: {
+        bookingId: bookingIdText,
+        patientId: input.patient.id,
+        doctorId: String(booking.doctorId ?? ""),
+        slotId,
+        amount: String(fee),
+      },
+    })
+
+    await db.collection("bookings").updateOne(
+      { _id: booking._id },
+      {
+        $set: {
+          stripeSessionId: session.id,
+          meetLink: `https://meet.jit.si/CareSync-${bookingIdText}`,
+          updatedAt: new Date(),
+        },
+      }
+    )
+
+    return {
+      status: 200,
+      body: { ok: true, url: session.url, bookingId: bookingIdText },
+    }
+  } catch (error) {
+    if (slotStatus === "available") {
+      await slotCollection.updateOne(
+        { _id: new ObjectId(slotId), status: "reserved" },
+        { $set: { status: "available" }, $unset: { reservedAt: "", reservedBy: "" } }
+      )
+    }
+    throw error
+  }
+}
+
 export type PaidCheckoutConfirmation = {
   ok: boolean
   bookingId?: string
