@@ -94,6 +94,19 @@ export async function updateDoctorSlot(slotId: string, input: SlotInput) {
     return { ok: false as const, status: 404, message: "Slot not found." }
   }
 
+  const existing = await collection().findOne({ _id: new ObjectId(slotId), doctorId: input.doctorId })
+  if (!existing) {
+    return { ok: false as const, status: 404, message: "Slot not found." }
+  }
+  if (existing.status === "booked" || existing.status === "reserved") {
+    return { ok: false as const, status: 409, message: "Booked slots cannot be updated." }
+  }
+
+  const conflict = await hasConflict(input, slotId)
+  if (conflict) {
+    return { ok: false as const, status: 409, message: "This time slot conflicts with an existing slot." }
+  }
+
   const result = await collection().updateOne(
     { _id: new ObjectId(slotId), doctorId: input.doctorId },
     {
@@ -119,6 +132,14 @@ export async function updateDoctorSlot(slotId: string, input: SlotInput) {
 export async function deleteDoctorSlot(slotId: string, doctorId: string) {
   if (!ObjectId.isValid(slotId)) {
     return { ok: false as const, status: 404, message: "Slot not found." }
+  }
+
+  const existing = await collection().findOne({ _id: new ObjectId(slotId), doctorId })
+  if (!existing) {
+    return { ok: false as const, status: 404, message: "Slot not found." }
+  }
+  if (existing.status === "booked" || existing.status === "reserved") {
+    return { ok: false as const, status: 409, message: "Booked slots cannot be deleted." }
   }
 
   const result = await collection().deleteOne({
