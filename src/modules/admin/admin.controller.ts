@@ -6,9 +6,23 @@ import {
   listAdminDoctors,
   updateDoctorVerification,
   listAdminBookings,
+  listAdminTransactions,
   type AdminUserRole,
   type DoctorVerificationAction,
 } from "./admin.service.js"
+
+export async function getAdminTransactions(req: Request, res: Response) {
+  try {
+    const result = await listAdminTransactions({
+      search: String(req.query.search ?? ""),
+      status: String(req.query.status ?? "all"),
+    })
+    res.json({ ok: true, data: result.transactions })
+  } catch (error) {
+    console.error("List admin transactions error:", error)
+    res.status(500).json({ ok: false, message: "Unable to load transactions." })
+  }
+}
 
 export async function getAdminBookings(req: Request, res: Response) {
   try {

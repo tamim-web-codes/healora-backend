@@ -61,6 +61,16 @@ export type AdminBooking = {
   createdAt: string | null
 }
 
+export type AdminTransaction = {
+  id: string
+  transactionId: string
+  gateway: "Stripe"
+  amount: number
+  currency: string
+  status: "paid" | "unpaid" | "cancelled"
+  timestamp: string | null
+}
+
 type StoredUser = {
   _id: ObjectId | string
   id?: string
@@ -287,6 +297,46 @@ export async function listAdminBookings(filters: { search?: string; status?: str
   })
 
   return { bookings: filtered, summary }
+}
+
+export async function listAdminTransactions(filters: { search?: string; status?: string } = {}) {
+  const { bookings } = await listAdminBookings({ status: "all" })
+  const search = (filters.search || "").trim().toLowerCase()
+  const status = (filters.status || "all").toLowerCase()
+
+  const transactions: AdminTransaction[] = bookings
+    .filter((booking) =>
+      !search ||
+      [booking.transactionId, "Stripe", booking.id]
+        .join(" ")
+        .toLowerCase()
+        .includes(search)
+    )
+    .map((booking) => {
+      let transactionStatus: AdminTransaction["status"] = "unpaid"
+      if (booking.bookingStatus === "cancelled" || booking.paymentStatus === "cancelled") {
+        transactionStatus = "cancelled"
+      } else if (booking.paymentStatus === "paid") {
+        transactionStatus = "paid"
+      }
+
+      return {
+        id: booking.id,
+        transactionId: booking.transactionId || `CS-${booking.id.slice(-12).toUpperCase()}`,
+        gateway: "Stripe",
+        amount: Number(booking.fee ?? 0),
+        currency: String(booking.currency ?? "bdt"),
+        status: transactionStatus,
+        timestamp: booking.createdAt,
+      }
+    })
+
+  const filtered =
+    status === "all"
+      ? transactions
+      : transactions.filter((transaction) => transaction.status === status)
+
+  return { transactions: filtered }
 }
 
 export async function listAdminDoctors(filters: AdminDoctorFilter = {}) {

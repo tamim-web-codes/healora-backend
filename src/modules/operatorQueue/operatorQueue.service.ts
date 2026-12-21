@@ -66,14 +66,32 @@ function toIso(value: Date | string | undefined | null) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-export async function listOperatorQueue(doctorId: string): Promise<OperatorQueueItem[]> {
-  const bookings = await db
-    .collection<StoredBooking>("bookings")
+export async function listOperatorQueue(
+  doctorId: string,
+  options: { page: number; limit: number }
+) {
+  const collection = db.collection<StoredBooking>("bookings")
+  const total = await collection.countDocuments({ doctorId })
+  const skip = (options.page - 1) * options.limit
+
+  const bookings = await collection
     .find({ doctorId })
     .sort({ date: 1, startTime: 1, createdAt: -1 })
+    .skip(skip)
+    .limit(options.limit)
     .toArray()
 
-  if (bookings.length === 0) return []
+  if (bookings.length === 0) {
+    return {
+      items: [],
+      pagination: {
+        page: options.page,
+        limit: options.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / options.limit)),
+      },
+    }
+  }
 
   const patientIds = [
     ...new Set(bookings.map((booking) => String(booking.patientId ?? "")).filter(Boolean)),
@@ -90,7 +108,7 @@ export async function listOperatorQueue(doctorId: string): Promise<OperatorQueue
       .map((user) => [String(user._id), user])
   )
 
-  return bookings.map((booking) => {
+  const items = bookings.map((booking) => {
     const user = userById.get(String(booking.patientId ?? ""))
     const feedback = booking.doctorFeedback
     return {
@@ -125,6 +143,16 @@ export async function listOperatorQueue(doctorId: string): Promise<OperatorQueue
         : null,
     }
   })
+
+  return {
+    items,
+    pagination: {
+      page: options.page,
+      limit: options.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / options.limit)),
+    },
+  }
 }
 
 export async function saveDoctorFeedback(input: {

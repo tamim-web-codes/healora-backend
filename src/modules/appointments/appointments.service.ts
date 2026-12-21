@@ -22,15 +22,39 @@ export type PatientAppointment = {
 }
 
 export async function listPatientAppointments(
-  patientId: string
-): Promise<PatientAppointment[]> {
-  const bookings = await db
-    .collection("bookings")
+  patientId: string,
+  options: { page: number; limit: number }
+): Promise<{
+  appointments: PatientAppointment[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
+  }
+}> {
+  const collection = db.collection("bookings")
+  const total = await collection.countDocuments({ patientId })
+  const skip = (options.page - 1) * options.limit
+
+  const bookings = await collection
     .find({ patientId })
     .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(options.limit)
     .toArray()
 
-  if (bookings.length === 0) return []
+  if (bookings.length === 0) {
+    return {
+      appointments: [],
+      pagination: {
+        page: options.page,
+        limit: options.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / options.limit)),
+      },
+    }
+  }
 
   const doctorIds = [
     ...new Set(bookings.map((booking) => String(booking.doctorId))),
@@ -43,7 +67,7 @@ export async function listPatientAppointments(
     doctors.map((doctor) => [String(doctor.userId), doctor])
   )
 
-  return bookings.map((booking) => {
+  const appointments = bookings.map((booking) => {
     const doctor = doctorById.get(String(booking.doctorId))
     return {
       id: booking._id.toString(),
@@ -72,6 +96,16 @@ export async function listPatientAppointments(
         : null,
     }
   })
+
+  return {
+    appointments,
+    pagination: {
+      page: options.page,
+      limit: options.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / options.limit)),
+    },
+  }
 }
 
 export async function cancelPatientAppointment(patientId: string, bookingId: string) {

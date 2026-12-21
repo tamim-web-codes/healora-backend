@@ -49,8 +49,19 @@ export async function getDoctorSlots(req: Request, res: Response) {
     return
   }
 
-  const slots = await listDoctorSlots(doctorId)
-  res.json({ ok: true, data: slots })
+  const pageRaw = Number(req.query.page)
+  const limitRaw = Number(req.query.limit)
+  const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+  const limit = Number.isInteger(limitRaw) && limitRaw > 0
+    ? Math.min(limitRaw, 50)
+    : 5
+
+  const result = await listDoctorSlots(doctorId, { page, limit })
+  res.json({
+    ok: true,
+    data: result.slots,
+    pagination: result.pagination,
+  })
 }
 
 export async function postDoctorSlot(req: Request, res: Response) {

@@ -4,6 +4,7 @@ import { requireAdmin } from "../../middleware/requireAdmin.js"
 import {
   getAdminDoctors,
   getAdminBookings,
+  getAdminTransactions,
   getAdminUsers,
   patchAdminDoctorVerification,
   patchAdminUserRole,
@@ -17,3 +18,4 @@ adminRouter.patch("/doctors/:userId", patchAdminDoctorVerification)
 adminRouter.get("/users", getAdminUsers)
 adminRouter.patch("/users/:userId", patchAdminUserRole)
 adminRouter.get("/bookings", getAdminBookings)
+adminRouter.get("/transactions", getAdminTransactions)

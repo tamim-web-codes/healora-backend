@@ -1,5 +1,85 @@
 import { db } from "../../config/database.js"
 
+export type AdminAnalytics = {
+  totalUsers: number
+  totalDoctors: number
+  totalPatients: number
+  totalBookings: number
+  paidBookings: number
+  totalRevenue: number
+  monthly: Array<{ month: string; bookings: number; revenue: number }>
+  statusBreakdown: Array<{ status: string; count: number }>
+  roleBreakdown: Array<{ role: string; count: number }>
+  departmentBreakdown: Array<{ department: string; count: number }>
+}
+
+export async function getAdminAnalytics(): Promise<AdminAnalytics> {
+  const [users, doctors, bookings] = await Promise.all([
+    db.collection("user").find({}).toArray(),
+    db.collection("doctors").find({}).toArray(),
+    db.collection("bookings").find({}).sort({ createdAt: -1 }).toArray(),
+  ])
+
+  const monthMap = new Map<string, { bookings: number; revenue: number }>()
+  const statusMap = new Map<string, number>()
+  const departmentMap = new Map<string, number>()
+
+  for (const booking of bookings) {
+    const status = String(booking.bookingStatus ?? "pending")
+    statusMap.set(status, (statusMap.get(status) ?? 0) + 1)
+
+    const created = booking.createdAt instanceof Date
+      ? booking.createdAt
+      : booking.createdAt
+        ? new Date(String(booking.createdAt))
+        : null
+    const month = created && !Number.isNaN(created.getTime())
+      ? `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}`
+      : "unknown"
+    const monthly = monthMap.get(month) ?? { bookings: 0, revenue: 0 }
+    monthly.bookings += 1
+    if (booking.paymentStatus === "paid") {
+      monthly.revenue += Number(booking.amount ?? 0)
+    }
+    monthMap.set(month, monthly)
+  }
+
+  for (const doctor of doctors) {
+    const department = String(doctor.department ?? "General Medicine").trim() || "General Medicine"
+    departmentMap.set(department, (departmentMap.get(department) ?? 0) + 1)
+  }
+
+  const roleMap = new Map<string, number>()
+  for (const user of users) {
+    const role = String(user.role ?? "patient")
+    roleMap.set(role, (roleMap.get(role) ?? 0) + 1)
+  }
+
+  const paidBookings = bookings.filter((booking) => booking.paymentStatus === "paid")
+  const totalRevenue = paidBookings.reduce(
+    (sum, booking) => sum + Number(booking.amount ?? 0),
+    0
+  )
+
+  return {
+    totalUsers: users.length,
+    totalDoctors: doctors.length,
+    totalPatients: roleMap.get("patient") ?? 0,
+    totalBookings: bookings.length,
+    paidBookings: paidBookings.length,
+    totalRevenue,
+    monthly: [...monthMap.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-12)
+      .map(([month, value]) => ({ month, ...value })),
+    statusBreakdown: [...statusMap.entries()].map(([status, count]) => ({ status, count })),
+    roleBreakdown: [...roleMap.entries()].map(([role, count]) => ({ role, count })),
+    departmentBreakdown: [...departmentMap.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([department, count]) => ({ department, count })),
+  }
+}
+
 export type OperatorAnalytics = {
   totalAppointments: number
   completedConsultations: number

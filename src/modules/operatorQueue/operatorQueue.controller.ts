@@ -9,8 +9,15 @@ export async function getOperatorQueue(req: Request, res: Response) {
   }
 
   try {
-    const data = await listOperatorQueue(req.authUser.id)
-    res.json({ ok: true, data })
+    const pageRaw = Number(req.query.page)
+    const limitRaw = Number(req.query.limit)
+    const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0
+      ? Math.min(limitRaw, 50)
+      : 5
+
+    const result = await listOperatorQueue(req.authUser.id, { page, limit })
+    res.json({ ok: true, data: result.items, pagination: result.pagination })
   } catch (error) {
     console.error("List operator queue error:", error)
     res.status(500).json({ ok: false, message: "Unable to load patient queue." })

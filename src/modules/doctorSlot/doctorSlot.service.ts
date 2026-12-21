@@ -27,10 +27,20 @@ type SlotInput = {
 
 const collection = () => db.collection("doctorSlots")
 
-export async function listDoctorSlots(doctorId: string): Promise<DoctorSlot[]> {
-  const docs = await collection().find({ doctorId }).sort({ createdAt: -1 }).toArray()
+export async function listDoctorSlots(
+  doctorId: string,
+  options: { page: number; limit: number }
+) {
+  const total = await collection().countDocuments({ doctorId })
+  const skip = (options.page - 1) * options.limit
+  const docs = await collection()
+    .find({ doctorId })
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(options.limit)
+    .toArray()
 
-  return docs.map((doc) => ({
+  const slots = docs.map((doc) => ({
     id: doc._id.toString(),
     date: String(doc.date ?? ""),
     startTime: String(doc.startTime ?? ""),
@@ -39,6 +49,16 @@ export async function listDoctorSlots(doctorId: string): Promise<DoctorSlot[]> {
     mode: (doc.mode as SlotMode) ?? "In-Person",
     status: (doc.status as SlotStatus) ?? "available",
   }))
+
+  return {
+    slots,
+    pagination: {
+      page: options.page,
+      limit: options.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / options.limit)),
+    },
+  }
 }
 
 async function hasConflict(input: SlotInput, excludeId?: string) {

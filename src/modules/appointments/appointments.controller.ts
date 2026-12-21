@@ -9,8 +9,19 @@ export async function getPatientAppointments(req: Request, res: Response) {
   }
 
   try {
-    const appointments = await listPatientAppointments(req.authUser.id)
-    res.json({ ok: true, data: appointments })
+    const pageRaw = Number(req.query.page)
+    const limitRaw = Number(req.query.limit)
+    const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0
+      ? Math.min(limitRaw, 50)
+      : 100
+
+    const result = await listPatientAppointments(req.authUser.id, { page, limit })
+    res.json({
+      ok: true,
+      data: result.appointments,
+      pagination: result.pagination,
+    })
   } catch (error) {
     console.error("List patient appointments error:", error)
     res.status(500).json({ ok: false, message: "Unable to load appointments." })

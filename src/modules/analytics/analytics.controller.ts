@@ -1,6 +1,16 @@
 import type { Request, Response } from "express"
 
-import { getOperatorAnalytics } from "./analytics.service.js"
+import { getAdminAnalytics, getOperatorAnalytics } from "./analytics.service.js"
+
+export async function getAdminAnalyticsHandler(req: Request, res: Response) {
+  try {
+    const data = await getAdminAnalytics()
+    res.json({ ok: true, data })
+  } catch (error) {
+    console.error("Admin analytics error:", error)
+    res.status(500).json({ ok: false, message: "Unable to load analytics." })
+  }
+}
 
 export async function getOperatorAnalyticsHandler(req: Request, res: Response) {
   if (!req.authUser) {
