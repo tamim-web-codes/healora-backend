@@ -36,6 +36,31 @@ export type AdminUserSummary = {
   patient: number
 }
 
+export type AdminBooking = {
+  id: string
+  patientId: string
+  patientName: string
+  patientEmail: string
+  patientPhone: string
+  patientImage: string
+  doctorId: string
+  doctorName: string
+  department: string
+  date: string
+  startTime: string
+  endTime: string
+  mode: string
+  fee: number
+  currency: string
+  bookingStatus: string
+  paymentStatus: string
+  transactionId: string | null
+  meetLink: string
+  symptoms: string
+  medicalHistory: string
+  createdAt: string | null
+}
+
 type StoredUser = {
   _id: ObjectId | string
   id?: string
@@ -142,6 +167,126 @@ export async function updateAdminUserRole(
     ok: true as const,
     data: updated ? normalizeAdminUser(updated) : normalizeAdminUser(existing),
   }
+}
+
+function toBookingIso(value: unknown) {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(String(value))
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+export async function listAdminBookings(filters: { search?: string; status?: string } = {}) {
+  const bookings = await db
+    .collection<Record<string, unknown>>("bookings")
+    .find({})
+    .sort({ createdAt: -1 })
+    .toArray()
+
+  const patientIds = [
+    ...new Set(
+      bookings
+        .map((booking) => String(booking.patientId ?? ""))
+        .filter((id) => id && ObjectId.isValid(id))
+    ),
+  ]
+  const doctorIds = [
+    ...new Set(
+      bookings
+        .map((booking) => String(booking.doctorId ?? ""))
+        .filter(Boolean)
+    ),
+  ]
+
+  const [users, doctors] = await Promise.all([
+    patientIds.length
+      ? db.collection<Record<string, unknown>>("user").find({
+          _id: { $in: patientIds.map((id) => new ObjectId(id)) },
+        }).toArray()
+      : Promise.resolve([]),
+    doctorIds.length
+      ? db.collection<Record<string, unknown>>("doctors").find({
+          userId: { $in: doctorIds },
+        }).toArray()
+      : Promise.resolve([]),
+  ])
+
+  const userById = new Map(
+    users.map((user) => [String(user._id), user])
+  )
+  const doctorById = new Map(
+    doctors.map((doctor) => [String(doctor.userId), doctor])
+  )
+
+  const normalized: AdminBooking[] = bookings.map((booking) => {
+    const patientId = String(booking.patientId ?? "")
+    const patient = userById.get(patientId)
+    const doctorId = String(booking.doctorId ?? "")
+    const doctor = doctorById.get(doctorId)
+    const bookingStatus = String(booking.bookingStatus ?? "pending")
+    const paymentStatus = String(booking.paymentStatus ?? "unpaid")
+    const transactionId = booking.transactionId
+      ? String(booking.transactionId)
+      : booking.stripePaymentIntentId
+        ? String(booking.stripePaymentIntentId)
+        : booking.stripeSessionId
+          ? String(booking.stripeSessionId)
+          : null
+
+    return {
+      id: String(booking._id),
+      patientId,
+      patientName: String(booking.patientName ?? patient?.name ?? "Patient"),
+      patientEmail: String(booking.patientEmail ?? patient?.email ?? ""),
+      patientPhone: String(patient?.phone ?? patient?.phoneNumber ?? ""),
+      patientImage: String(patient?.image ?? ""),
+      doctorId,
+      doctorName: String(booking.doctorName ?? doctor?.name ?? ""),
+      department: String(doctor?.department ?? ""),
+      date: String(booking.date ?? ""),
+      startTime: String(booking.startTime ?? ""),
+      endTime: String(booking.endTime ?? ""),
+      mode: String(booking.mode ?? "Online"),
+      fee: Number(booking.amount ?? 0),
+      currency: String(booking.currency ?? "bdt"),
+      bookingStatus,
+      paymentStatus,
+      transactionId,
+      meetLink: String(booking.meetLink ?? ""),
+      symptoms: String(booking.symptoms ?? ""),
+      medicalHistory: String(booking.medicalHistory ?? ""),
+      createdAt: toBookingIso(booking.createdAt),
+    }
+  })
+
+  const summary = {
+    total: normalized.length,
+    paid: normalized.filter((booking) => booking.paymentStatus === "paid").length,
+    unpaid: normalized.filter((booking) => booking.paymentStatus !== "paid").length,
+    cancelled: normalized.filter((booking) => booking.bookingStatus === "cancelled").length,
+  }
+
+  const status = (filters.status || "all").toLowerCase()
+  const search = (filters.search || "").trim().toLowerCase()
+  const filtered = normalized.filter((booking) => {
+    if (status === "paid" && booking.paymentStatus !== "paid") return false
+    if (status === "unpaid" && booking.paymentStatus === "paid") return false
+    if (status === "cancelled" && booking.bookingStatus !== "cancelled") return false
+    if (search) {
+      const haystack = [
+        booking.id,
+        booking.patientName,
+        booking.patientEmail,
+        booking.patientPhone,
+        booking.doctorName,
+        booking.department,
+        booking.transactionId,
+      ].join(" ").toLowerCase()
+      if (!haystack.includes(search)) return false
+    }
+    return true
+  })
+
+  return { bookings: filtered, summary }
 }
 
 export async function listAdminDoctors(filters: AdminDoctorFilter = {}) {

@@ -80,44 +80,6 @@ export async function postDoctorProfile(req: Request, res: Response) {
   })
 }
 
-export async function patchDoctorProfile(req: Request, res: Response) {
-  if (!req.authUser) {
-    res.status(401).json({ ok: false, message: "Authentication required." })
-    return
-  }
-
-  const userId = String(req.params.userId ?? "").trim()
-  if (!userId) {
-    res.status(400).json({ ok: false, message: "userId is required." })
-    return
-  }
-  if (userId !== req.authUser.id) {
-    res.status(403).json({ ok: false, message: "You can only update your own profile." })
-    return
-  }
-
-  const parsed = parseProfile({
-    ...req.body,
-    userId,
-  } as Record<string, unknown>)
-  if ("error" in parsed) {
-    res.status(400).json({ ok: false, message: parsed.error })
-    return
-  }
-
-  try {
-    const result = await saveDoctorProfile(parsed.data)
-    res.json({
-      ok: true,
-      data: result.data,
-      message: "Credentials updated successfully.",
-    })
-  } catch (error) {
-    console.error("Update doctor profile error:", error)
-    res.status(500).json({ ok: false, message: "Unable to update credentials." })
-  }
-}
-
 export async function getDoctorProfileById(req: Request, res: Response) {
   const userId = String(req.params.userId ?? "").trim()
   if (!userId) {

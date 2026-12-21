@@ -5,9 +5,23 @@ import {
   updateAdminUserRole,
   listAdminDoctors,
   updateDoctorVerification,
+  listAdminBookings,
   type AdminUserRole,
   type DoctorVerificationAction,
 } from "./admin.service.js"
+
+export async function getAdminBookings(req: Request, res: Response) {
+  try {
+    const result = await listAdminBookings({
+      search: String(req.query.search ?? ""),
+      status: String(req.query.status ?? "all"),
+    })
+    res.json({ ok: true, data: result.bookings, summary: result.summary })
+  } catch (error) {
+    console.error("List admin bookings error:", error)
+    res.status(500).json({ ok: false, message: "Unable to load bookings." })
+  }
+}
 
 export async function getAdminUsers(req: Request, res: Response) {
   const role = String(req.query.role ?? "all").trim()
