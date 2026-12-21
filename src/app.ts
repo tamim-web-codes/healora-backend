@@ -3,6 +3,7 @@ import express from "express"
 
 import { env } from "./config/env.js"
 import { adminRouter } from "./modules/admin/admin.routes.js"
+import { analyticsRouter } from "./modules/analytics/analytics.routes.js"
 import { appointmentsRouter } from "./modules/appointments/appointments.routes.js"
 import { doctorRouter } from "./modules/doctor/doctor.routes.js"
 import { doctorSlotRouter } from "./modules/doctorSlot/doctorSlot.routes.js"
@@ -27,6 +28,7 @@ app.get("/", (_req, res) => {
   res.json({ ok: true, message: "Healora Health API is running." })
 })
 
+app.use("/api/analytics", analyticsRouter)
 app.use("/api/appointments", appointmentsRouter)
 app.use("/api/doctor-slots", doctorSlotRouter)
 app.use("/api/doctors", doctorRouter)
