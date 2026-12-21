@@ -7,6 +7,7 @@ import { appointmentsRouter } from "./modules/appointments/appointments.routes.j
 import { doctorRouter } from "./modules/doctor/doctor.routes.js"
 import { doctorSlotRouter } from "./modules/doctorSlot/doctorSlot.routes.js"
 import { engagementRouter } from "./modules/engagement/engagement.routes.js"
+import { operatorQueueRouter } from "./modules/operatorQueue/operatorQueue.routes.js"
 import { paymentWebhook } from "./modules/payment/payment.controller.js"
 import { paymentRouter } from "./modules/payment/payment.routes.js"
 
@@ -30,5 +31,6 @@ app.use("/api/appointments", appointmentsRouter)
 app.use("/api/doctor-slots", doctorSlotRouter)
 app.use("/api/doctors", doctorRouter)
 app.use("/api/patients", engagementRouter)
+app.use("/api/operator/patients", operatorQueueRouter)
 app.use("/api/admin", adminRouter)
 app.use("/api/payments", paymentRouter)
