@@ -1,5 +1,6 @@
 import { db } from "../../config/database.js"
 import { normalizeDoctorProfile } from "../doctor/doctor.service.js"
+import { ObjectId } from "mongodb"
 
 type StoredDoctorProfile = Parameters<typeof normalizeDoctorProfile>[0]
 
@@ -20,6 +21,128 @@ export type AdminDoctorSummary = {
 export type DoctorVerificationAction =
   | { action: "verify"; isVerified?: boolean }
   | { action: "suspend"; isSuspended?: boolean }
+
+export type AdminUserRole = "admin" | "operator" | "patient"
+
+export type AdminUserFilter = {
+  role?: string
+  search?: string
+}
+
+export type AdminUserSummary = {
+  total: number
+  admin: number
+  operator: number
+  patient: number
+}
+
+type StoredUser = {
+  _id: ObjectId | string
+  id?: string
+  name?: string
+  email?: string
+  phone?: string
+  phoneNumber?: string
+  emailVerified?: boolean
+  image?: string | null
+  role?: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  [key: string]: unknown
+}
+
+function toIso(value: Date | string | undefined) {
+  if (!value) return null
+  if (value instanceof Date) return value.toISOString()
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+function normalizeAdminUser(user: StoredUser) {
+  const role = ["admin", "operator", "patient"].includes(
+    String(user.role ?? "")
+  )
+    ? (user.role as AdminUserRole)
+    : "patient"
+
+  return {
+    id: String(user.id ?? user._id),
+    name: String(user.name ?? ""),
+    email: String(user.email ?? ""),
+    phone: String(user.phone ?? user.phoneNumber ?? ""),
+    emailVerified: Boolean(user.emailVerified),
+    image: user.image ?? null,
+    role,
+    createdAt: toIso(user.createdAt),
+    updatedAt: toIso(user.updatedAt),
+  }
+}
+
+function userFilters(userId: string): Record<string, unknown>[] {
+  const filters: Record<string, unknown>[] = [{ id: userId }]
+  if (ObjectId.isValid(userId)) {
+    filters.push({ _id: new ObjectId(userId) })
+  }
+  filters.push({ _id: userId })
+  return filters
+}
+
+export async function listAdminUsers(filters: AdminUserFilter = {}) {
+  const allUsers = await db
+    .collection<StoredUser>("user")
+    .find({})
+    .sort({ createdAt: -1 })
+    .toArray()
+
+  const normalized = allUsers.map(normalizeAdminUser)
+  const summary: AdminUserSummary = {
+    total: normalized.length,
+    admin: normalized.filter((user) => user.role === "admin").length,
+    operator: normalized.filter((user) => user.role === "operator").length,
+    patient: normalized.filter((user) => user.role === "patient").length,
+  }
+
+  const role = (filters.role || "all").toLowerCase()
+  const search = (filters.search || "").trim().toLowerCase()
+
+  const users = normalized.filter((user) => {
+    if (role !== "all" && user.role !== role) return false
+    if (
+      search &&
+      ![user.id, user.name, user.email, user.role]
+        .join(" ")
+        .toLowerCase()
+        .includes(search)
+    ) {
+      return false
+    }
+    return true
+  })
+
+  return { users, summary }
+}
+
+export async function updateAdminUserRole(
+  userId: string,
+  role: AdminUserRole
+) {
+  const collection = db.collection<StoredUser>("user")
+  const existing = await collection.findOne({ $or: userFilters(userId) })
+  if (!existing) {
+    return { ok: false as const, status: 404, message: "User not found." }
+  }
+
+  await collection.updateOne(
+    { $or: userFilters(userId) },
+    { $set: { role, updatedAt: new Date() } }
+  )
+
+  const updated = await collection.findOne({ $or: userFilters(userId) })
+  return {
+    ok: true as const,
+    data: updated ? normalizeAdminUser(updated) : normalizeAdminUser(existing),
+  }
+}
 
 export async function listAdminDoctors(filters: AdminDoctorFilter = {}) {
   const allDocs = await collection()

@@ -1,10 +1,52 @@
 import type { Request, Response } from "express"
 
 import {
+  listAdminUsers,
+  updateAdminUserRole,
   listAdminDoctors,
   updateDoctorVerification,
+  type AdminUserRole,
   type DoctorVerificationAction,
 } from "./admin.service.js"
+
+export async function getAdminUsers(req: Request, res: Response) {
+  const role = String(req.query.role ?? "all").trim()
+  const search = String(req.query.search ?? "").trim()
+
+  const result = await listAdminUsers({ role, search })
+  res.json({ ok: true, data: result.users, summary: result.summary })
+}
+
+export async function patchAdminUserRole(req: Request, res: Response) {
+  const userId = String(req.params.userId ?? "").trim()
+  if (!userId) {
+    res.status(400).json({ ok: false, message: "userId is required." })
+    return
+  }
+
+  const role = String(
+    ((req.body ?? {}) as Record<string, unknown>).role ?? ""
+  ).trim()
+  if (!["admin", "operator", "patient"].includes(role)) {
+    res.status(400).json({
+      ok: false,
+      message: "Invalid role. Expected admin, operator, or patient.",
+    })
+    return
+  }
+
+  const result = await updateAdminUserRole(userId, role as AdminUserRole)
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, message: result.message })
+    return
+  }
+
+  res.json({
+    ok: true,
+    data: result.data,
+    message: "User role updated successfully.",
+  })
+}
 
 export async function getAdminDoctors(req: Request, res: Response) {
   const status = String(req.query.status ?? "all").trim()
