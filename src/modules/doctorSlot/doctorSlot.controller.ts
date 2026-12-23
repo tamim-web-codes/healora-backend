@@ -1,4 +1,4 @@
-import type { Request, Response } from "express"
+﻿import type { Request, Response } from "express"
 
 import {
   createDoctorSlot,
@@ -7,8 +7,7 @@ import {
   updateDoctorSlot,
 } from "./doctorSlot.service.js"
 
-function parseSlot(body: Record<string, unknown>) {
-  const doctorId = String(body.doctorId ?? "").trim()
+function parseSlot(body: Record<string, unknown>, doctorId: string) {
   const doctorName = String(body.doctorName ?? "").trim()
   const date = String(body.date ?? "").trim()
   const startTime = String(body.startTime ?? "").trim()
@@ -42,6 +41,31 @@ function parseSlot(body: Record<string, unknown>) {
   }
 }
 
+function resolveDoctorId(req: Request, res: Response) {
+  const role = req.authUser?.role
+  const authId = req.authUser?.id
+  if (!role || !authId) {
+    res.status(401).json({ ok: false, message: "Authentication required." })
+    return null
+  }
+
+  // Operators manage their own slots; admins may act on behalf of a doctor.
+  if (role === "operator") return authId
+
+  if (role === "admin") {
+    const doctorId =
+      String(req.query.doctorId ?? (req.body as Record<string, unknown> | undefined)?.doctorId ?? "").trim()
+    if (!doctorId) {
+      res.status(400).json({ ok: false, message: "doctorId is required." })
+      return null
+    }
+    return doctorId
+  }
+
+  res.status(403).json({ ok: false, message: "Access denied." })
+  return null
+}
+
 export async function getDoctorSlots(req: Request, res: Response) {
   const doctorId = String(req.query.doctorId ?? "").trim()
   if (!doctorId) {
@@ -65,7 +89,10 @@ export async function getDoctorSlots(req: Request, res: Response) {
 }
 
 export async function postDoctorSlot(req: Request, res: Response) {
-  const parsed = parseSlot(req.body as Record<string, unknown>)
+  const doctorId = resolveDoctorId(req, res)
+  if (!doctorId) return
+
+  const parsed = parseSlot(req.body as Record<string, unknown>, doctorId)
   if ("error" in parsed) {
     res.status(400).json({ ok: false, message: parsed.error })
     return
@@ -81,7 +108,10 @@ export async function postDoctorSlot(req: Request, res: Response) {
 }
 
 export async function patchDoctorSlot(req: Request, res: Response) {
-  const parsed = parseSlot(req.body as Record<string, unknown>)
+  const doctorId = resolveDoctorId(req, res)
+  if (!doctorId) return
+
+  const parsed = parseSlot(req.body as Record<string, unknown>, doctorId)
   if ("error" in parsed) {
     res.status(400).json({ ok: false, message: parsed.error })
     return
@@ -97,11 +127,8 @@ export async function patchDoctorSlot(req: Request, res: Response) {
 }
 
 export async function removeDoctorSlot(req: Request, res: Response) {
-  const doctorId = String(req.query.doctorId ?? "").trim()
-  if (!doctorId) {
-    res.status(400).json({ ok: false, message: "doctorId is required." })
-    return
-  }
+  const doctorId = resolveDoctorId(req, res)
+  if (!doctorId) return
 
   const result = await deleteDoctorSlot(req.params.id, doctorId)
   if (!result.ok) {

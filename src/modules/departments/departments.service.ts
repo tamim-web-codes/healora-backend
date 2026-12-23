@@ -49,11 +49,31 @@ function normalize(doc: DepartmentDoc, doctorCount = 0): DepartmentItem {
   }
 }
 
-export async function listDepartmentsWithCounts() {
-  const docs = await db
-    .collection<DepartmentDoc>("departments")
+export async function listDepartmentsWithCounts(
+  options: { page: number; limit: number; search?: string } = {
+    page: 1,
+    limit: 10,
+  }
+) {
+  const search = (options.search || "").trim()
+  const match: Record<string, unknown> = {}
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    match.$or = [
+      { name: { $regex: escaped, $options: "i" } },
+      { description: { $regex: escaped, $options: "i" } },
+    ]
+  }
+
+  const collection = db.collection<DepartmentDoc>("departments")
+  const total = await collection.countDocuments(match)
+  const skip = (options.page - 1) * options.limit
+  const docs = await collection
     .aggregate<DepartmentDoc & { doctorCount: number }>([
+      ...(Object.keys(match).length ? [{ $match: match }] : []),
       { $sort: { name: 1 } },
+      { $skip: skip },
+      { $limit: options.limit },
       {
         $lookup: {
           from: "doctors",
@@ -90,7 +110,17 @@ export async function listDepartmentsWithCounts() {
     ])
     .toArray()
 
-  return docs.map((doc) => normalize(doc, Number(doc.doctorCount ?? 0)))
+  return {
+    departments: docs.map((doc) =>
+      normalize(doc, Number(doc.doctorCount ?? 0))
+    ),
+    pagination: {
+      page: options.page,
+      limit: options.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / options.limit)),
+    },
+  }
 }
 
 export async function createDepartment(input: { name: unknown; description?: unknown; icon?: unknown }) {

@@ -1,5 +1,7 @@
-import { Router } from "express"
+﻿import { Router } from "express"
 
+import { requireOperator } from "../../middleware/requireOperator.js"
+import { requireAdmin } from "../../middleware/requireAdmin.js"
 import {
   getDoctorSlots,
   patchDoctorSlot,
@@ -9,7 +11,8 @@ import {
 
 export const doctorSlotRouter = Router()
 
+// Public read (specialist details). Writes require an authenticated operator/admin.
 doctorSlotRouter.get("/", getDoctorSlots)
-doctorSlotRouter.post("/", postDoctorSlot)
-doctorSlotRouter.patch("/:id", patchDoctorSlot)
-doctorSlotRouter.delete("/:id", removeDoctorSlot)
+doctorSlotRouter.post("/", requireOperator, postDoctorSlot)
+doctorSlotRouter.patch("/:id", requireOperator, patchDoctorSlot)
+doctorSlotRouter.delete("/:id", requireOperator, removeDoctorSlot)

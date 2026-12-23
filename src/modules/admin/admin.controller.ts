@@ -13,11 +13,23 @@ import {
 
 export async function getAdminTransactions(req: Request, res: Response) {
   try {
+    const pageRaw = Number(req.query.page)
+    const limitRaw = Number(req.query.limit)
+    const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0
+      ? Math.min(limitRaw, 50)
+      : 15
     const result = await listAdminTransactions({
       search: String(req.query.search ?? ""),
       status: String(req.query.status ?? "all"),
+      page,
+      limit,
     })
-    res.json({ ok: true, data: result.transactions })
+    res.json({
+      ok: true,
+      data: result.transactions,
+      pagination: result.pagination,
+    })
   } catch (error) {
     console.error("List admin transactions error:", error)
     res.status(500).json({ ok: false, message: "Unable to load transactions." })
@@ -26,11 +38,24 @@ export async function getAdminTransactions(req: Request, res: Response) {
 
 export async function getAdminBookings(req: Request, res: Response) {
   try {
+    const pageRaw = Number(req.query.page)
+    const limitRaw = Number(req.query.limit)
+    const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0
+      ? Math.min(limitRaw, 50)
+      : 5
     const result = await listAdminBookings({
       search: String(req.query.search ?? ""),
       status: String(req.query.status ?? "all"),
+      page,
+      limit,
     })
-    res.json({ ok: true, data: result.bookings, summary: result.summary })
+    res.json({
+      ok: true,
+      data: result.bookings,
+      summary: result.summary,
+      pagination: result.pagination,
+    })
   } catch (error) {
     console.error("List admin bookings error:", error)
     res.status(500).json({ ok: false, message: "Unable to load bookings." })
@@ -40,9 +65,20 @@ export async function getAdminBookings(req: Request, res: Response) {
 export async function getAdminUsers(req: Request, res: Response) {
   const role = String(req.query.role ?? "all").trim()
   const search = String(req.query.search ?? "").trim()
+  const pageRaw = Number(req.query.page)
+  const limitRaw = Number(req.query.limit)
+  const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+  const limit = Number.isInteger(limitRaw) && limitRaw > 0
+    ? Math.min(limitRaw, 50)
+    : 10
 
-  const result = await listAdminUsers({ role, search })
-  res.json({ ok: true, data: result.users, summary: result.summary })
+  const result = await listAdminUsers({ role, search, page, limit })
+  res.json({
+    ok: true,
+    data: result.users,
+    summary: result.summary,
+    pagination: result.pagination,
+  })
 }
 
 export async function patchAdminUserRole(req: Request, res: Response) {
@@ -79,9 +115,20 @@ export async function patchAdminUserRole(req: Request, res: Response) {
 export async function getAdminDoctors(req: Request, res: Response) {
   const status = String(req.query.status ?? "all").trim()
   const search = String(req.query.search ?? "").trim()
+  const pageRaw = Number(req.query.page)
+  const limitRaw = Number(req.query.limit)
+  const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+  const limit = Number.isInteger(limitRaw) && limitRaw > 0
+    ? Math.min(limitRaw, 50)
+    : 10
 
-  const result = await listAdminDoctors({ status, search })
-  res.json({ ok: true, data: result.doctors, summary: result.summary })
+  const result = await listAdminDoctors({ status, search, page, limit })
+  res.json({
+    ok: true,
+    data: result.doctors,
+    summary: result.summary,
+    pagination: result.pagination,
+  })
 }
 
 function parseVerificationAction(

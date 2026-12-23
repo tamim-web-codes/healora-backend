@@ -9,6 +9,8 @@ const collection = () => db.collection<StoredDoctorProfile>("doctors")
 export type AdminDoctorFilter = {
   status?: string
   search?: string
+  page?: number
+  limit?: number
 }
 
 export type AdminDoctorSummary = {
@@ -27,6 +29,8 @@ export type AdminUserRole = "admin" | "operator" | "patient"
 export type AdminUserFilter = {
   role?: string
   search?: string
+  page?: number
+  limit?: number
 }
 
 export type AdminUserSummary = {
@@ -123,12 +127,17 @@ function userFilters(userId: string): Record<string, unknown>[] {
 }
 
 export async function listAdminUsers(filters: AdminUserFilter = {}) {
-  const allUsers = await db
-    .collection<StoredUser>("user")
-    .find({})
-    .sort({ createdAt: -1 })
-    .toArray()
+  const collection = db.collection<StoredUser>("user")
+  const role = (filters.role || "all").toLowerCase()
+  const search = (filters.search || "").trim()
+  const page = Number.isInteger(filters.page) && (filters.page ?? 0) > 0
+    ? (filters.page as number)
+    : 1
+  const limit = Number.isInteger(filters.limit) && (filters.limit ?? 0) > 0
+    ? Math.min(filters.limit as number, 50)
+    : 10
 
+  const allUsers = await collection.find({}).toArray()
   const normalized = allUsers.map(normalizeAdminUser)
   const summary: AdminUserSummary = {
     total: normalized.length,
@@ -137,24 +146,56 @@ export async function listAdminUsers(filters: AdminUserFilter = {}) {
     patient: normalized.filter((user) => user.role === "patient").length,
   }
 
-  const role = (filters.role || "all").toLowerCase()
-  const search = (filters.search || "").trim().toLowerCase()
+  const query: Record<string, unknown> = {}
+  if (role === "admin" || role === "operator") {
+    query.role = role
+  } else if (role === "patient") {
+    query.$or = [
+      { role: "patient" },
+      { role: { $exists: false } },
+      { role: null },
+      { role: { $nin: ["admin", "operator", "patient"] } },
+    ]
+  }
 
-  const users = normalized.filter((user) => {
-    if (role !== "all" && user.role !== role) return false
-    if (
-      search &&
-      ![user.id, user.name, user.email, user.role]
-        .join(" ")
-        .toLowerCase()
-        .includes(search)
-    ) {
-      return false
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const searchFilter = [
+      "id",
+      "name",
+      "email",
+      "phone",
+      "phoneNumber",
+    ].map((field) => ({
+      [field]: { $regex: escaped, $options: "i" },
+    }))
+
+    if (query.$or) {
+      query.$and = [{ $or: query.$or as Record<string, unknown>[] }, { $or: searchFilter }]
+      delete query.$or
+    } else {
+      query.$or = searchFilter
     }
-    return true
-  })
+  }
 
-  return { users, summary }
+  const filteredTotal = await collection.countDocuments(query)
+  const docs = await collection
+    .find(query)
+    .sort({ createdAt: -1 })
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .toArray()
+
+  return {
+    users: docs.map(normalizeAdminUser),
+    summary,
+    pagination: {
+      page,
+      limit,
+      total: filteredTotal,
+      totalPages: Math.max(1, Math.ceil(filteredTotal / limit)),
+    },
+  }
 }
 
 export async function updateAdminUserRole(
@@ -185,7 +226,9 @@ function toBookingIso(value: unknown) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
-export async function listAdminBookings(filters: { search?: string; status?: string } = {}) {
+export async function listAdminBookings(
+  filters: { search?: string; status?: string; page?: number; limit?: number } = {}
+) {
   const bookings = await db
     .collection<Record<string, unknown>>("bookings")
     .find({})
@@ -296,13 +339,48 @@ export async function listAdminBookings(filters: { search?: string; status?: str
     return true
   })
 
-  return { bookings: filtered, summary }
+  const page = Number.isInteger(filters.page) && (filters.page ?? 0) > 0
+    ? (filters.page as number)
+    : 1
+  const limit = Number.isInteger(filters.limit) && (filters.limit ?? 0) > 0
+    ? (filters.limit as number)
+    : 5
+  const total = filtered.length
+  const skip = (page - 1) * limit
+
+  return {
+    bookings: filtered.slice(skip, skip + limit),
+    summary,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
+  }
 }
 
-export async function listAdminTransactions(filters: { search?: string; status?: string } = {}) {
-  const { bookings } = await listAdminBookings({ status: "all" })
+export async function listAdminTransactions(
+  filters: {
+    search?: string
+    status?: string
+    page?: number
+    limit?: number
+  } = {}
+) {
+  const { bookings } = await listAdminBookings({
+    status: "all",
+    page: 1,
+    limit: 10000,
+  })
   const search = (filters.search || "").trim().toLowerCase()
   const status = (filters.status || "all").toLowerCase()
+  const page = Number.isInteger(filters.page) && (filters.page ?? 0) > 0
+    ? (filters.page as number)
+    : 1
+  const limit = Number.isInteger(filters.limit) && (filters.limit ?? 0) > 0
+    ? Math.min(filters.limit as number, 50)
+    : 15
 
   const transactions: AdminTransaction[] = bookings
     .filter((booking) =>
@@ -336,59 +414,104 @@ export async function listAdminTransactions(filters: { search?: string; status?:
       ? transactions
       : transactions.filter((transaction) => transaction.status === status)
 
-  return { transactions: filtered }
+  const total = filtered.length
+  const skip = (page - 1) * limit
+  const paginated = filtered.slice(skip, skip + limit)
+
+  return {
+    transactions: paginated,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
+  }
 }
 
 export async function listAdminDoctors(filters: AdminDoctorFilter = {}) {
-  const allDocs = await collection()
-    .find({})
-    .sort({ createdAt: -1 })
-    .toArray()
+  const [total, verified, unverified, suspended] = await Promise.all([
+    collection().countDocuments({}),
+    collection().countDocuments({
+      isVerified: true,
+      isSuspended: { $ne: true },
+      accountStatus: { $ne: "suspended" },
+    }),
+    collection().countDocuments({ isVerified: { $ne: true } }),
+    collection().countDocuments({
+      $or: [
+        { isSuspended: true },
+        { accountStatus: "suspended" },
+      ],
+    }),
+  ])
 
-  const normalized = allDocs.map(normalizeDoctorProfile)
-
-  const summary: AdminDoctorSummary = {
-    total: normalized.length,
-    verified: normalized.filter((d) => d.isVerified && !d.isSuspended).length,
-    unverified: normalized.filter((d) => !d.isVerified).length,
-    suspended: normalized.filter((d) => d.isSuspended).length,
-  }
+  const summary: AdminDoctorSummary = { total, verified, unverified, suspended }
 
   const status = (filters.status || "all").toLowerCase()
-  const search = (filters.search || "").trim().toLowerCase()
+  const search = (filters.search || "").trim()
+  const page = Number.isInteger(filters.page) && (filters.page ?? 0) > 0
+    ? (filters.page as number)
+    : 1
+  const limit = Number.isInteger(filters.limit) && (filters.limit ?? 0) > 0
+    ? Math.min(filters.limit as number, 50)
+    : 10
+  const query: Record<string, unknown> = {}
 
-  const filtered = normalized.filter((doc) => {
-    if (status === "verified" && (!doc.isVerified || doc.isSuspended)) {
-      return false
-    }
-    if (status === "unverified" && doc.isVerified) {
-      return false
-    }
-    if (status === "suspended" && !doc.isSuspended) {
-      return false
-    }
+  if (status === "verified") {
+    query.isVerified = true
+    query.isSuspended = { $ne: true }
+    query.accountStatus = { $ne: "suspended" }
+  } else if (status === "unverified") {
+    query.isVerified = { $ne: true }
+  } else if (status === "suspended") {
+    query.$or = [
+      { isSuspended: true },
+      { accountStatus: "suspended" },
+    ]
+  }
 
-    if (search) {
-      const haystack = [
-        doc.name,
-        doc.email,
-        doc.department,
-        doc.specialtyTitle,
-        doc.licenseNumber,
-        doc.clinicAffiliation,
-        doc.city,
-      ]
-        .join(" ")
-        .toLowerCase()
-      if (!haystack.includes(search)) {
-        return false
-      }
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const searchFilter = [
+      "name",
+      "email",
+      "department",
+      "specialtyTitle",
+      "licenseNumber",
+      "clinicAffiliation",
+      "city",
+    ].map((field) => ({
+      [field]: { $regex: escaped, $options: "i" },
+    }))
+
+    if (query.$or) {
+      query.$and = [{ $or: query.$or }, { $or: searchFilter }]
+      delete query.$or
+    } else {
+      query.$or = searchFilter
     }
+  }
 
-    return true
-  })
+  const filteredTotal = await collection().countDocuments(query)
+  const skip = (page - 1) * limit
+  const docs = await collection()
+    .find(query)
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .toArray()
 
-  return { doctors: filtered, summary }
+  return {
+    doctors: docs.map(normalizeDoctorProfile),
+    summary,
+    pagination: {
+      page,
+      limit,
+      total: filteredTotal,
+      totalPages: Math.max(1, Math.ceil(filteredTotal / limit)),
+    },
+  }
 }
 
 export async function updateDoctorVerification(

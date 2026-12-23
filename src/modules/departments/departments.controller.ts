@@ -9,8 +9,22 @@ import {
 
 export async function getDepartments(req: Request, res: Response) {
   try {
-    const data = await listDepartmentsWithCounts()
-    res.json({ ok: true, data })
+    const pageRaw = Number(req.query.page)
+    const limitRaw = Number(req.query.limit)
+    const page = Number.isInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0
+      ? Math.min(limitRaw, 1000)
+      : 10
+    const result = await listDepartmentsWithCounts({
+      page,
+      limit,
+      search: String(req.query.search ?? "").trim(),
+    })
+    res.json({
+      ok: true,
+      data: result.departments,
+      pagination: result.pagination,
+    })
   } catch (error) {
     console.error("List departments error:", error)
     res.status(500).json({ ok: false, message: "Unable to load departments." })
